@@ -13,7 +13,7 @@
  *               そのまま引き継いでいる。差分は「★開ループからの変更点」を参照。
  *
  *  Fcy = 60MHz / Fosc = 119.7MHz / スイッチング 100kHz（PTPER = 9600）
- *  AC100Vrms 50Hz  ->  DC48V / 10A（480W）
+ *  AC100Vrms 60Hz  ->  DC48V / 10A（480W）
  *
  * ---------------------------------------------------------------------------
  *  【動作モード】SW1（RE4）を押すと切り替わる
@@ -294,6 +294,20 @@ static void holdGatesOff(void);
 #define N_TR            4.0         /* トランス巻数比 Np/Ns(片側)           */
 #define L_LK_H          5.0e-6      /* トランス漏れインダクタンス L1 [H]    */
 
+/* ★トランスを替えたときに見直す所（2026-12 にコアを大きくした）★
+ *   N_TR / L_LK_H は設計メモで、プログラムの計算には使っていない。
+ *   実際に動作が変わるのは次の 4 つ。新しいトランスの Lm・Le・巻数・
+ *   コアの Ae を測ってから直す。
+ *    1. D1_FIX_DEG  位相の設計点。Le と巻数比で決まる（(5) 節の式）。
+ *    2. DEADTIME    遅れ側レグA の ZVS は励磁電流だけで決まる。Lm が
+ *                   大きいほど励磁電流が減り ZVS しにくい。旧トランス
+ *                   （Lm 617uH x 2 並列）に対して、定格負荷・625ns で
+ *                   Lm 2 倍までは ZVS、4 倍で境界、8 倍で外れる見積り。
+ *    3. VS_LIMIT の TR_N1 / TR_AE_MM2 / TR_BMAX_T（(8) 節）。
+ *    4. PS_TRIM_EN  直流阻止コンデンサを外したので、偏磁は Vcs1 - Vcs2
+ *                   で決まる。まず 0 のまま一次電流を見て、片側だけ
+ *                   跳ねるなら (8) 節の手順で 1 にする。                */
+
 /* 中間（DCリンク）電圧 Vcs。プラント Vdc/(sL) の Vdc であり、同時に
  * フィードフォワードの分母でもある。★実機で Vcs1 を測って合わせること。
  * ここがずれると電流ループのゲインと、電圧ピーク付近の歪みに効く。 */
@@ -309,11 +323,14 @@ static void holdGatesOff(void);
 #define PERIODmax       9600        /* PTPER : 100kHz（1count = 1.0417ns）  */
 #define FS_HZ           100000.0
 #define TS_S            (1.0/FS_HZ)
-#define F_LINE_HZ       50          /* ★商用周波数。60Hz 地域ではここを直す
+#define F_LINE_HZ       60          /* ★商用周波数。実験の電源に合わせる
+                                     *   （2026-11-26 の試験は 100V / 60Hz）。
+                                     *   50Hz で試すときは 50 に戻す。
                                      *   N_VLOOP が自動追従する（移動平均の
                                      *   窓幅が商用1周期でなくなるとリプルが
                                      *   素通りして電圧ループが揺れる）     */
-#define N_VLOOP         ((int)(FS_HZ/F_LINE_HZ))    /* 2000 = 商用1周期     */
+#define N_VLOOP         ((int)(FS_HZ/F_LINE_HZ))    /* 1666 = 商用1周期（60Hz）
+                                                     * 50Hz なら 2000      */
 #define DEADTIME        600         /* DTR6/7, ALTDTR6/7 : 625ns            */
 #define PHASEmax        (PERIODmax/2)               /* 4800 = 180deg        */
 #define PHASEmin        0
@@ -348,6 +365,8 @@ static void holdGatesOff(void);
  *  F_LINE_HZ を 60 に変えても成立する。
  *
  *  AVG_MUL = 131 のとき 131*2000/2^18 = 0.99945 なので利得誤差 -0.055%。
+ *  60Hz（AVG_MUL = 157, N = 1666）なら 157*1666/2^18 = 0.99779 で -0.22%
+ *  （出力 48V に対して約 +0.1V 高めに制御される）。
  *  定数倍の誤差なので VO_CNT_PER_V の校正に吸収される。                   */
 #define AVG_SH          18
 #define AVG_MUL         ((int32_t)((1L<<AVG_SH)/(double)N_VLOOP))   /* 131  */
